@@ -86,7 +86,8 @@ class _Job:
         return rel.lower() in self.files
 
 
-def _open_job(path: Path) -> _Job:
+def open_job(path: Path) -> _Job:
+    """The files of an ODB++ job folder or archive (also used by ``odb_panel``)."""
     if path.is_dir():
         root = path
         if not (root / "matrix" / "matrix").is_file():
@@ -121,7 +122,7 @@ def _open_job(path: Path) -> _Job:
 
 def _wanted(name: str) -> bool:
     n = name.lower()
-    return n.endswith(("matrix/matrix", "/components", "/eda/data", "misc/info"))
+    return n.endswith(("matrix/matrix", "/components", "/eda/data", "misc/info", "/stephdr"))
 
 
 # ---- parsing ---------------------------------------------------------------------------------
@@ -298,7 +299,7 @@ def _footprint(c: OdbComponent, pkg: Package) -> Footprint:
 def load_odb(path: str | Path) -> OdbJob:
     """Load components and package geometry from an ODB++ job folder or archive."""
     path = Path(path)
-    job = _open_job(path)
+    job = open_job(path)
     steps = sorted({k.split("/")[1] for k in job.files if k.startswith("steps/") and k.count("/") >= 2})
     with_comps = [
         st for st in steps if any(job.has(f"steps/{st}/layers/{lay}/components") for lay in _COMP_LAYERS)

@@ -22,8 +22,10 @@ COORD_SETS = {"Center": "center", "Mid": "mid", "Ref": "ref", "Pad": "pad", "X/Y
 _UNIT_MM = {"mm": 1.0, "mil": MM_PER_MIL, "mils": MM_PER_MIL, "in": MM_PER_INCH, "inch": MM_PER_INCH}
 _COL_UNIT_RX = re.compile(r"\(\s*(mm|mils?|in|inch)\s*\)\s*$", re.IGNORECASE)
 _UNITS_LINE_RX = re.compile(r"units\s+used\s*:\s*(mm|mils?|in|inch)\b", re.IGNORECASE)
+# The decimal mark can be a point or a comma: Altium follows the PC's regional settings, and DK's V8
+# export has "20,0307". No thousands separators (Altium doesn't write them).
 _VALUE_RX = re.compile(
-    r"^\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(mm|mils?|in|inch)?\s*$", re.IGNORECASE
+    r"^\s*([-+]?(?:\d+[.,]?\d*|[.,]\d+)(?:[eE][-+]?\d+)?)\s*(mm|mils?|in|inch)?\s*$", re.IGNORECASE
 )
 _INFO_RX = re.compile(r"^\s*([A-Za-z][A-Za-z ]{1,30}?)\s*:\s*(.+?)\s*$")  # 2+ chars: not "Z:\path"
 _DELIMITERS = (",", "\t", ";")
@@ -139,7 +141,7 @@ def parse_pnp(path: str | Path, coord_set: str | None = None) -> PnPFile:
             unknown_unit = True
             unit = "mm"
         units_used.add("mil" if unit == "mils" else "in" if unit == "inch" else unit)
-        return float(vm.group(1)) * _UNIT_MM[unit]
+        return float(vm.group(1).replace(",", ".")) * _UNIT_MM[unit]
 
     rows = (
         csv.reader(lines[hi + 1 :], delimiter=delimiter)
@@ -170,7 +172,7 @@ def parse_pnp(path: str | Path, coord_set: str | None = None) -> PnPFile:
         rot = 0.0
         if i_rot is not None and i_rot < len(row) and row[i_rot].strip():
             try:
-                rot = normalize_angle(float(row[i_rot]))
+                rot = normalize_angle(float(row[i_rot].strip().replace(",", ".")))
             except ValueError:
                 warnings.append(f"Line {line_no}: {des} has bad rotation {row[i_rot]!r}; using 0")
         parts.append(

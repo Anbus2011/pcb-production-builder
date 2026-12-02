@@ -49,7 +49,8 @@ The user is DK, an experienced PCB and embedded engineer. He doesn't need beginn
   - **M** toggles only the mirror; the status bar says "(mirrored)" / "(not mirrored)" when it differs from the side's natural orientation.
   - F stays zoom-to-fit; V (the old flip) was removed.
   - New Gerbers or a new P&P opened in bottom view start bottom-side visible.
-- 139 tests pass, and `dist\panelcheck\panelcheck.exe` builds and runs.
+- **Panel placement and Mirtec `.mmd` export (2026-12-01, DK asked for modules and tests only, no GUI):** see "Panel placement and .mmd export (as built)" below. Not wired into the UI.
+- 165 tests pass. `dist\panelcheck\panelcheck.exe` was last built before the 2026-12-01 modules.
 
 **Waiting on DK:**
 - **GitHub repo:** https://github.com/Anbus2011/pcb-production-builder, branch `main`, first pushed 2026-10-10. **It's public**, so anything committed is published. Keep `testdata/`, `dist/` and `build/` out (they're gitignored), and don't paste real board data into code or docs beyond what's needed.
@@ -60,6 +61,7 @@ The user is DK, an experienced PCB and embedded engineer. He doesn't need beginn
 - Should paste come from the ODB++ (the JLC panel has no paste Gerbers)?
 - Is `sk` really via plugging?
 - Is the drill color OK? Altium's file color is teal #009190.
+- `.mmd` export: which Left/Top should it use, the fitted offset or the job's `settings.dat` values? Should the origin shift come from the Altium outline's lower-left corner automatically?
 
 **Working notes for agents:**
 - **Run commands with the venv's executables** (`.venv\Scripts\python …`). DK's PowerShell blocks `Activate.ps1`.
@@ -166,6 +168,8 @@ panelcheck/
       gerber_loader.py      # folder/zip -> list[Layer] via gerbonara
       pnp_altium.py         # Altium P&P parser (built)
       odb_components.py     # ODB++ components/packages, auto-detect, P&P cross-check (built)
+      odb_panel.py          # panel step-and-repeat -> one Transform2D per board (built)
+      mmd_export.py         # Mirtec .mmd part list text (built)
       bom_altium.py         # Altium BOM parser
     ui/
       main_window.py
@@ -306,6 +310,24 @@ Use a snap radius of about 12 screen pixels and show the snap target before the 
   - all lines un-antialiased, for crisp 1-px edges
   
   The dashed box is hidden while pads show because on H1 (heatsink) and the connectors it spans the board.
+
+**Panel placement and .mmd export (as built, 2026-12-01)** in `io/odb_panel.py`, `io/mmd_export.py`, `model/placement.py`. The machine facts come from DK's Mirtec notes, `D:\Mirtec_AOI\reference\aoi-reference.md` (5.1, 6.6, 6.7); read those before changing the export.
+- **Panel instances.** `load_panel(job)` reads `steps/<step>/stephdr` and returns `OdbPanel.instances`, one `Transform2D` per board in file order (JLC panel: `set` repeats `edit` at (5, 5) and (90.979, 5) mm).
+  - Lengths are in the header's `UNITS`, else `misc/info`'s, else inches (JLC's ODB++ 6.1 job names none).
+  - Verified on the JLC job only. NX/NY above 1, ANGLE other than 0 (taken as clockwise), a non-zero board datum and nested step-and-repeat follow the ODB++ spec and each add a line to `OdbPanel.warnings`. MIRROR/FLIP = YES raises.
+  - The instance maps the board house's board origin. For Altium coordinates apply the origin shift first: `instance.pre_translate(3.683, 3.302)`. The shift is still a typed constant; nothing derives it yet.
+- **Decimal comma.** DK's V8 export has `"20,0307"`; the P&P parser takes a comma or a point in coordinates and rotation.
+- **Which parts go in the list.** `parts_with_paste(parts, paste_points, side, footprints)`: a paste aperture belongs to the part whose ODB++ pad contains it, or, for parts without a footprint, to the nearest centroid.
+  - V8 P&P with the V8D paste Gerber (`YG/*.zip`), no footprints: exactly the 81 parts taught on the machine.
+  - V8E P&P with the V8E ODB++: 83 (CN4 and CN7 are surface-mount in V8E), the same set as the ODB++ SMT mount type. Without footprints the heuristic adds the heatsink H1, whose centroid is 0.5 mm from a pad of C33.
+- **`mmd_text(placed, left_um, top_um)`** is pure and returns the text with CRLF line ends; write it as `text.encode("ascii")`.
+  - Top-side parts only, board by board in designator order. References on board n > 1 get `_n` (`D3_2`).
+  - X, Y = panel mm × 1000 + (Left, Top), rounded to 0.1 µm with trailing zeros dropped.
+  - Direction is the placed rotation (Altium CCW + board θ). Part name is `Comment_Footprint` with spaces removed.
+  - With one board and zero offsets the output equals the wizard-made `MC60A_top.mmd` byte for byte (tested).
+- **Left/Top.** The tests and the generated panel file use the offset fitted over the taught windows, (66817, 5303) µm, not the job's `settings.dat` Left/Top (66794, 5524). The Mirtec notes' prediction uses the fit. DK hasn't said which a GUI export should use.
+- **Not known** (see the Mirtec notes): how the machine uses Angle when a part is taught, whether a part name links to a library part, what `Coordinate Transform=NO` does, whether spaces are allowed in a part name, and the bottom side.
+- The Mirtec sample files live outside the repo; tests that need them skip when `D:\Mirtec_AOI\test_data` (or `PANELCHECK_MIRTEC_DATA`) is missing.
 
 ### Altium BOM
 

@@ -7,7 +7,7 @@ only place that maps them to Qt's Y-down screen space is :func:`view_scale_facto
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -57,10 +57,36 @@ class Transform2D:
         """Part rotation on the panel: ``part_rot + theta``, normalized to [0, 360)."""
         return normalize_angle(rotation + self.theta)
 
+    def compose(self, inner: Transform2D) -> Transform2D:
+        """The transform that applies ``inner`` first and then this one (nested step-and-repeat)."""
+        ox, oy = self.apply(inner.origin_x, inner.origin_y)
+        return Transform2D(ox, oy, normalize_angle(self.theta + inner.theta))
+
+    def pre_translate(self, dx: float, dy: float) -> Transform2D:
+        """This transform for coordinates that are first shifted by (dx, dy):
+        ``panel_xy = R(theta) · (board_xy + d) + origin``.
+
+        Used for the origin shift between the Altium design origin and the board house's board
+        origin: the shift is in board axes, so it turns with the board."""
+        ox, oy = self.apply(dx, dy)
+        return Transform2D(ox, oy, self.theta)
+
 
 def normalize_angle(deg: float) -> float:
     a = deg % 360.0
     return 0.0 if a == 360.0 else a
+
+
+def point_in_polygon(x: float, y: float, polygon: Sequence[tuple[float, float]]) -> bool:
+    """Even-odd test. Points exactly on an edge may fall either way."""
+    inside = False
+    n = len(polygon)
+    for i in range(n):
+        x1, y1 = polygon[i]
+        x2, y2 = polygon[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            inside = not inside
+    return inside
 
 
 def signed_area(points: list[tuple[float, float]]) -> float:

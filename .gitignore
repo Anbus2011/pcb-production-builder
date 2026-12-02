@@ -1,5 +1,6 @@
 # Customer / proprietary data
 testdata/
+testdata.rar
 
 # Python
 __pycache__/

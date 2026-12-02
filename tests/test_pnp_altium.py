@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from conftest import MC60A, TESTDATA, needs_testdata
+from conftest import MC60A, MIRTEC, TESTDATA, needs_mirtec, needs_testdata
 from panelcheck.io.pnp_altium import PnPError, looks_like_pnp, parse_pnp
 from panelcheck.model.geometry import MM_PER_MIL, Transform2D
 from panelcheck.model.layers import Side
@@ -113,6 +113,35 @@ def test_value_suffix_wins(tmp_path):
     text = "Designator,Layer,Center X,Center Y,Rotation\nU1,TopLayer,12.5mm,400mil,0\n"
     p = parse_pnp(write(tmp_path, text)).parts[0]
     assert (p.x, p.y) == pytest.approx((12.5, 10.16))
+
+
+def test_decimal_comma(tmp_path):
+    quoted = ALTIUM_PREAMBLE.format(unit="mm") + (
+        '"Designator","Comment","Layer","Footprint","Center-X(mm)","Center-Y(mm)","Rotation","Description"\r\n'
+        '"C36","0.1uF","TopLayer","0603","20,0307","-1,3811","90","Ceramic, 0603, 25V"\r\n'
+        '"R1","10K","TopLayer","0603",",5","3,","22,5",""\r\n'
+    )
+    pnp = parse_pnp(write(tmp_path, quoted))
+    c36, r1 = pnp.parts
+    assert (c36.x, c36.y, c36.rotation) == (20.0307, -1.3811, 90.0)
+    assert (r1.x, r1.y, r1.rotation) == (0.5, 3.0, 22.5)
+    assert pnp.warnings == []
+    semicolons = "Designator;Layer;Center-X(mil);Center-Y(mil);Rotation\nU1;TopLayer;1000,5;-500;0\n"
+    u1 = parse_pnp(write(tmp_path, semicolons, "semi.csv")).parts[0]
+    assert (u1.x, u1.y) == pytest.approx((25.4127, -12.7))
+    suffixed = 'Designator,Layer,Center X,Center Y\nU1,TopLayer,"12,5mm","1,5e1mm"\n'
+    u1 = parse_pnp(write(tmp_path, suffixed, "suffix.csv")).parts[0]
+    assert (u1.x, u1.y) == (12.5, 15.0)
+
+
+@needs_mirtec
+def test_dk_v8_file_with_decimal_commas():
+    pnp = parse_pnp(MIRTEC / "Pick Place for MC60A_HV_V8.csv")
+    assert pnp.warnings == [] and pnp.source_unit == "mm"
+    assert (len(pnp.parts), pnp.count(Side.TOP), pnp.count(Side.BOTTOM)) == (178, 100, 78)
+    by = {p.designator: p for p in pnp.parts}
+    assert (by["C36"].x, by["C36"].y) == (20.0307, 1.3811)
+    assert (by["D5"].x, by["D5"].y) == (29.845, -0.254)
 
 
 def test_unknown_units_assume_mm_with_warning(tmp_path):

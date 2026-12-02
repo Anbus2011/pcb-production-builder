@@ -10,6 +10,18 @@ MC60A = TESTDATA / "Gerber_MC60A_HV"
 
 needs_testdata = pytest.mark.skipif(not MC60A.is_dir(), reason="DK's real files are not in testdata/")
 
+# The JLC panel delivery: ok/ has the panel Gerbers and the ODB++ job, YG/ the order's V8D Gerbers.
+PANEL = TESTDATA / "MC60A_HV_V8D_Y512"
+PANEL_ODB = PANEL / "ok" / "2267606a_y512.tgz"
+
+# Files from the Mirtec AOI work (outside this repo): the V8 pick-and-place export, the .mmd the
+# machine's wizard made from it, and the .mmd the machine saved after hand alignment.
+MIRTEC = Path(os.environ.get("PANELCHECK_MIRTEC_DATA", r"D:\Mirtec_AOI\test_data"))
+needs_mirtec = pytest.mark.skipif(
+    not ((MIRTEC / "MC60A_top.mmd").is_file() and PANEL_ODB.is_file()),
+    reason="the Mirtec .mmd samples or the JLC panel files are not on this PC",
+)
+
 # A 0603 package as Altium writes it: pin 1 at the reference point, pin 2 at +X, pads' box as RC.
 PKG_0603 = """PKG 0603 1.397 -0.381 -0.381 1.778 0.381
 RC -0.381 -0.381 2.159 0.762

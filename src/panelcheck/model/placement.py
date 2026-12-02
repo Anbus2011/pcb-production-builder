@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from panelcheck.model.geometry import Transform2D
+from panelcheck.model.geometry import Transform2D, point_in_polygon
 from panelcheck.model.layers import Side
 
 
@@ -79,6 +80,54 @@ class PlacedPart:
     y: float
     rotation: float
     footprint: Footprint | None = None
+
+
+def parts_with_paste(
+    parts: Iterable[Part],
+    paste_points: Iterable[Point],
+    side: Side = Side.TOP,
+    footprints: Mapping[str, Footprint] | None = None,
+) -> set[str]:
+    """Designators of the ``side`` parts that have solder paste: the SMT parts an AOI inspects.
+
+    ``paste_points`` are the centres of that side's paste apertures, in the parts' coordinates.
+    Each aperture goes to one part:
+
+    - the part whose footprint pad (``footprints``, from ODB++) contains it; otherwise
+    - the nearest centroid among the parts without a footprint.
+
+    The second rule is a heuristic for when there is no ODB++. It adds a part that has no paste when
+    its centroid is nearer to a neighbour's pad than the neighbour's own centroid is. Checked on
+    MC60A_HV: for V8 it gives exactly the 81 parts taught on the machine; for V8E it gives the
+    footprint rule's 83 parts plus the heatsink H1, whose centroid is 0.5 mm from one of C33's pads.
+    """
+    footprints = footprints or {}
+    mine = [p for p in parts if p.side is side]
+    boxed: list[tuple[Part, Polygon, tuple[float, float, float, float]]] = []
+    loose: list[Part] = []
+    for p in mine:
+        fp = footprints.get(p.designator)
+        if fp is None or fp.side is not p.side or not fp.pads:
+            loose.append(p)
+            continue
+        for pad in fp.pads:
+            xs, ys = [q[0] for q in pad], [q[1] for q in pad]
+            boxed.append((p, pad, (min(xs), min(ys), max(xs), max(ys))))
+    found: set[str] = set()
+    for x, y in paste_points:
+        owner = next(
+            (
+                p
+                for p, pad, (x0, y0, x1, y1) in boxed
+                if x0 <= x <= x1 and y0 <= y <= y1 and point_in_polygon(x, y, pad)
+            ),
+            None,
+        )
+        if owner is None and loose:
+            owner = min(loose, key=lambda p: (p.x - x) ** 2 + (p.y - y) ** 2)
+        if owner is not None:
+            found.add(owner.designator)
+    return found
 
 
 def place(
